@@ -1,120 +1,119 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerSupabaseClient, getUser } from '@/lib/supabase-server';
 
-// OpenClaw API configuration (will be swapped to dedicated API later)
-const OPENCLAW_API_URL = process.env.OPENCLAW_API_URL || 'https://api.openclaw.ai/v1';
-const OPENCLAW_API_KEY = process.env.OPENCLAW_API_KEY;
+// Video Clone API configuration
+const VIDEO_API_URL = process.env.VIDEO_API_URL || 'http://88.198.39.45';
+const VIDEO_API_KEY = process.env.VIDEO_API_KEY || '';
 
-// Dedicated Video API (coming soon)
-const VIDEO_API_URL = process.env.VIDEO_API_URL;
-const VIDEO_API_KEY = process.env.VIDEO_API_KEY;
-
-interface CloneRequest {
-  url: string;
-  prompt?: string;
-  style?: string;
-  gender?: string;
+interface CloneJobRequest {
+  video_url: string;
+  modify?: string;
+  audio?: 'keep' | 'generate' | 'none';
+  overlay?: string;
+  person_ref?: string;
+  duration?: number;
+  model?: 'full' | 'fast';
+  resolution?: '480p' | '720p';
+  ratio?: string;
 }
 
+// POST - Submit a new clone job
 export async function POST(request: NextRequest) {
   try {
     // Verify user is authenticated
     const user = await getUser();
     if (!user) {
-      return NextResponse.json(
-        { error: 'Unauthorized' },
-        { status: 401 }
-      );
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
     // Parse form data
     const formData = await request.formData();
     const url = formData.get('url') as string;
     const prompt = formData.get('prompt') as string | null;
-    const style = formData.get('style') as string || 'realistic';
-    const gender = formData.get('gender') as string || 'female';
-    const referenceImage = formData.get('referenceImage') as File | null;
+    const overlay = formData.get('overlay') as string | null;
+    const model = (formData.get('model') as string) || 'full';
+    const resolution = (formData.get('resolution') as string) || '720p';
 
     if (!url) {
+      return NextResponse.json({ error: 'URL is required' }, { status: 400 });
+    }
+
+    // Validate URL format (API supports TikTok, Instagram, YouTube, Twitter, Facebook)
+    const supportedPlatforms = /^https?:\/\/(www\.)?(tiktok\.com|vm\.tiktok\.com|instagram\.com|youtube\.com|youtu\.be|twitter\.com|x\.com|facebook\.com|fb\.watch)/;
+    if (!supportedPlatforms.test(url)) {
       return NextResponse.json(
-        { error: 'URL is required' },
+        { error: 'Invalid URL. Supported: TikTok, Instagram, YouTube, Twitter, Facebook' },
         { status: 400 }
       );
     }
 
-    // Validate URL format
-    const tiktokRegex = /^https?:\/\/(www\.)?(tiktok\.com|vm\.tiktok\.com)/;
-    const instagramRegex = /^https?:\/\/(www\.)?instagram\.com/;
-    if (!tiktokRegex.test(url) && !instagramRegex.test(url)) {
+    // Build request for Video Clone API
+    const cloneRequest: CloneJobRequest = {
+      video_url: url,
+      model: model as 'full' | 'fast',
+      resolution: resolution as '480p' | '720p',
+      audio: 'keep',
+    };
+
+    // Add optional modifications
+    if (prompt) {
+      cloneRequest.modify = prompt;
+    }
+    if (overlay) {
+      cloneRequest.overlay = overlay;
+    }
+
+    // Submit to Video Clone API
+    const apiResponse = await fetch(`${VIDEO_API_URL}/api/v1/clone`, {
+      method: 'POST',
+      headers: {
+        'X-API-Key': VIDEO_API_KEY,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(cloneRequest),
+    });
+
+    if (!apiResponse.ok) {
+      const errorData = await apiResponse.json().catch(() => ({}));
+      console.error('Video API error:', errorData);
       return NextResponse.json(
-        { error: 'Invalid URL. Only TikTok and Instagram URLs are supported.' },
-        { status: 400 }
+        { error: errorData.detail || 'Failed to submit clone job' },
+        { status: apiResponse.status }
       );
     }
 
-    // Log the clone request
+    const apiResult = await apiResponse.json();
+    const externalJobId = apiResult.job_id;
+
+    // Store in our database
     const supabase = await createServerSupabaseClient();
-
-    // Store the clone job in database
     const { data: job, error: dbError } = await supabase
       .from('clone_jobs')
       .insert({
         user_id: user.id,
         source_url: url,
         prompt: prompt,
-        style: style,
-        gender: gender,
         status: 'processing',
+        metadata: {
+          external_job_id: externalJobId,
+          model,
+          resolution,
+          overlay,
+        },
       })
       .select()
       .single();
 
     if (dbError) {
       console.error('Database error:', dbError);
-      // Continue even if DB insert fails - we can retry later
-    }
-
-    // Determine which API to use
-    const useNewApi = VIDEO_API_URL && VIDEO_API_KEY;
-
-    let result;
-
-    if (useNewApi) {
-      // Use the new dedicated Video API
-      result = await callVideoApi({
-        url,
-        prompt: prompt || undefined,
-        style,
-        gender,
-      });
-    } else {
-      // Fall back to OpenClaw
-      result = await callOpenClaw({
-        url,
-        prompt: prompt || undefined,
-        style,
-        gender,
-      });
-    }
-
-    // Update job status
-    if (job) {
-      await supabase
-        .from('clone_jobs')
-        .update({
-          status: 'completed',
-          video_url: result.videoUrl,
-          completed_at: new Date().toISOString(),
-        })
-        .eq('id', job.id);
+      // Continue - job is submitted to API even if DB fails
     }
 
     return NextResponse.json({
       success: true,
-      jobId: job?.id,
-      videoUrl: result.videoUrl,
-      thumbnailUrl: result.thumbnailUrl,
-      duration: result.duration,
+      jobId: job?.id || externalJobId,
+      externalJobId,
+      status: 'processing',
     });
 
   } catch (error) {
@@ -126,95 +125,115 @@ export async function POST(request: NextRequest) {
   }
 }
 
-async function callOpenClaw(params: CloneRequest) {
-  // TODO: Integrate with actual OpenClaw API
-  // For now, simulate a successful response after delay
-
-  // In production, this would be:
-  // const response = await fetch(`${OPENCLAW_API_URL}/clone`, {
-  //   method: 'POST',
-  //   headers: {
-  //     'Authorization': `Bearer ${OPENCLAW_API_KEY}`,
-  //     'Content-Type': 'application/json',
-  //   },
-  //   body: JSON.stringify({
-  //     url: params.url,
-  //     prompt: params.prompt,
-  //     options: {
-  //       style: params.style,
-  //       gender: params.gender,
-  //     },
-  //   }),
-  // });
-
-  // Simulate processing time
-  await new Promise(resolve => setTimeout(resolve, 3000));
-
-  // Return mock response
-  return {
-    videoUrl: `https://storage.growthmaxxing.com/videos/${Date.now()}.mp4`,
-    thumbnailUrl: `https://storage.growthmaxxing.com/thumbs/${Date.now()}.jpg`,
-    duration: '0:15',
-  };
-}
-
-async function callVideoApi(params: CloneRequest) {
-  // TODO: Implement when dedicated API is ready
-  // This will handle high-concurrency video processing
-
-  if (!VIDEO_API_URL || !VIDEO_API_KEY) {
-    throw new Error('Video API not configured');
-  }
-
-  const response = await fetch(`${VIDEO_API_URL}/clone`, {
-    method: 'POST',
-    headers: {
-      'Authorization': `Bearer ${VIDEO_API_KEY}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      sourceUrl: params.url,
-      customization: {
-        prompt: params.prompt,
-        style: params.style,
-        gender: params.gender,
-      },
-    }),
-  });
-
-  if (!response.ok) {
-    const error = await response.json();
-    throw new Error(error.message || 'Video API error');
-  }
-
-  return response.json();
-}
-
-// GET endpoint to check job status
+// GET - Check job status
 export async function GET(request: NextRequest) {
-  const user = await getUser();
-  if (!user) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  try {
+    const user = await getUser();
+    if (!user) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
+    const { searchParams } = new URL(request.url);
+    const jobId = searchParams.get('jobId');
+    const externalJobId = searchParams.get('externalJobId');
+
+    if (!jobId && !externalJobId) {
+      return NextResponse.json({ error: 'Job ID required' }, { status: 400 });
+    }
+
+    let externalId = externalJobId;
+
+    // If we have our internal job ID, look up the external ID
+    if (jobId && !externalJobId) {
+      const supabase = await createServerSupabaseClient();
+      const { data: job } = await supabase
+        .from('clone_jobs')
+        .select('metadata')
+        .eq('id', jobId)
+        .eq('user_id', user.id)
+        .single();
+
+      if (job?.metadata?.external_job_id) {
+        externalId = job.metadata.external_job_id;
+      }
+    }
+
+    if (!externalId) {
+      return NextResponse.json({ error: 'Job not found' }, { status: 404 });
+    }
+
+    // Poll Video Clone API for status
+    const statusResponse = await fetch(`${VIDEO_API_URL}/api/v1/jobs/${externalId}`, {
+      headers: {
+        'X-API-Key': VIDEO_API_KEY,
+      },
+    });
+
+    if (!statusResponse.ok) {
+      return NextResponse.json(
+        { error: 'Failed to fetch job status' },
+        { status: statusResponse.status }
+      );
+    }
+
+    const statusData = await statusResponse.json();
+
+    // Map API status to our format
+    const response: {
+      status: string;
+      progress?: number;
+      step?: string;
+      videoUrl?: string;
+      error?: string;
+    } = {
+      status: statusData.status,
+      progress: statusData.progress || 0,
+      step: statusData.current_step || statusData.step,
+    };
+
+    // If completed, include video URL
+    if (statusData.status === 'completed') {
+      response.videoUrl = `${VIDEO_API_URL}/api/v1/jobs/${externalId}/video`;
+
+      // Update our database
+      if (jobId) {
+        const supabase = await createServerSupabaseClient();
+        await supabase
+          .from('clone_jobs')
+          .update({
+            status: 'completed',
+            video_url: response.videoUrl,
+            completed_at: new Date().toISOString(),
+          })
+          .eq('id', jobId)
+          .eq('user_id', user.id);
+      }
+    }
+
+    // If failed, include error
+    if (statusData.status === 'failed') {
+      response.error = statusData.error || 'Clone job failed';
+
+      if (jobId) {
+        const supabase = await createServerSupabaseClient();
+        await supabase
+          .from('clone_jobs')
+          .update({
+            status: 'failed',
+            metadata: { ...statusData, error: response.error },
+          })
+          .eq('id', jobId)
+          .eq('user_id', user.id);
+      }
+    }
+
+    return NextResponse.json(response);
+
+  } catch (error) {
+    console.error('Status check error:', error);
+    return NextResponse.json(
+      { error: 'Failed to check job status' },
+      { status: 500 }
+    );
   }
-
-  const { searchParams } = new URL(request.url);
-  const jobId = searchParams.get('jobId');
-
-  if (!jobId) {
-    return NextResponse.json({ error: 'Job ID required' }, { status: 400 });
-  }
-
-  const supabase = await createServerSupabaseClient();
-  const { data: job, error } = await supabase
-    .from('clone_jobs')
-    .select('*')
-    .eq('id', jobId)
-    .eq('user_id', user.id)
-    .single();
-
-  if (error || !job) {
-    return NextResponse.json({ error: 'Job not found' }, { status: 404 });
-  }
-
-  return NextResponse.json({ job });
 }

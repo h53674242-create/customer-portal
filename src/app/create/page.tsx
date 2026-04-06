@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import DashboardLayout from '@/components/layout/dashboard-layout';
 import {
   Link2,
@@ -18,29 +18,43 @@ import {
   Play
 } from 'lucide-react';
 
-type CloneStatus = 'idle' | 'validating' | 'processing' | 'complete' | 'error';
+type CloneStatus = 'idle' | 'submitting' | 'processing' | 'complete' | 'error';
 
-interface CloneResult {
-  videoUrl: string;
-  thumbnailUrl: string;
-  duration: string;
+interface JobStatus {
+  status: string;
+  progress?: number;
+  step?: string;
+  videoUrl?: string;
+  error?: string;
 }
 
 export default function CreatePage() {
   const [url, setUrl] = useState('');
   const [prompt, setPrompt] = useState('');
+  const [overlay, setOverlay] = useState('');
   const [referenceImage, setReferenceImage] = useState<File | null>(null);
   const [referencePreview, setReferencePreview] = useState<string | null>(null);
   const [status, setStatus] = useState<CloneStatus>('idle');
   const [progress, setProgress] = useState(0);
   const [progressMessage, setProgressMessage] = useState('');
-  const [result, setResult] = useState<CloneResult | null>(null);
+  const [videoUrl, setVideoUrl] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [showAdvanced, setShowAdvanced] = useState(false);
+  const [externalJobId, setExternalJobId] = useState<string | null>(null);
+  const pollIntervalRef = useRef<NodeJS.Timeout | null>(null);
 
   // Advanced options
-  const [style, setStyle] = useState('realistic');
-  const [gender, setGender] = useState('female');
+  const [model, setModel] = useState<'full' | 'fast'>('full');
+  const [resolution, setResolution] = useState<'480p' | '720p'>('720p');
+
+  // Cleanup polling on unmount
+  useEffect(() => {
+    return () => {
+      if (pollIntervalRef.current) {
+        clearInterval(pollIntervalRef.current);
+      }
+    };
+  }, []);
 
   const handleImageUpload = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -59,68 +73,66 @@ export default function CreatePage() {
     setReferencePreview(null);
   }, []);
 
-  const validateUrl = (input: string): boolean => {
-    const tiktokRegex = /^https?:\/\/(www\.)?(tiktok\.com|vm\.tiktok\.com)/;
-    const instagramRegex = /^https?:\/\/(www\.)?instagram\.com/;
-    return tiktokRegex.test(input) || instagramRegex.test(input);
-  };
+  const pollJobStatus = useCallback(async (jobId: string) => {
+    try {
+      const response = await fetch(`/api/clone?externalJobId=${jobId}`);
+      const data: JobStatus = await response.json();
 
-  const simulateProgress = () => {
-    const stages = [
-      { progress: 10, message: 'Downloading source video...' },
-      { progress: 25, message: 'Analyzing video frames...' },
-      { progress: 40, message: 'Generating AI character...' },
-      { progress: 60, message: 'Creating video segments...' },
-      { progress: 80, message: 'Stitching final video...' },
-      { progress: 95, message: 'Finalizing...' },
-    ];
-
-    let currentStage = 0;
-    const interval = setInterval(() => {
-      if (currentStage < stages.length) {
-        setProgress(stages[currentStage].progress);
-        setProgressMessage(stages[currentStage].message);
-        currentStage++;
-      } else {
-        clearInterval(interval);
+      if (!response.ok) {
+        throw new Error(data.error || 'Failed to check status');
       }
-    }, 2000);
 
-    return () => clearInterval(interval);
-  };
+      // Update progress
+      setProgress(data.progress || 0);
+      setProgressMessage(data.step || 'Processing...');
+
+      if (data.status === 'completed' && data.videoUrl) {
+        // Success!
+        if (pollIntervalRef.current) {
+          clearInterval(pollIntervalRef.current);
+        }
+        setVideoUrl(data.videoUrl);
+        setStatus('complete');
+        setProgress(100);
+        setProgressMessage('Complete!');
+      } else if (data.status === 'failed') {
+        // Failed
+        if (pollIntervalRef.current) {
+          clearInterval(pollIntervalRef.current);
+        }
+        setError(data.error || 'Clone job failed');
+        setStatus('error');
+      }
+      // Otherwise keep polling (status is 'queued' or 'processing')
+    } catch (err) {
+      console.error('Poll error:', err);
+      // Don't stop polling on transient errors
+    }
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    setVideoUrl(null);
 
     if (!url) {
       setError('Please enter a video URL');
       return;
     }
 
-    if (!validateUrl(url)) {
-      setError('Please enter a valid TikTok or Instagram URL');
-      return;
-    }
-
-    setStatus('validating');
+    setStatus('submitting');
     setProgress(5);
-    setProgressMessage('Validating URL...');
-
-    // Simulate validation delay
-    await new Promise(resolve => setTimeout(resolve, 1000));
-
-    setStatus('processing');
-    const cleanup = simulateProgress();
+    setProgressMessage('Submitting clone job...');
 
     try {
-      // Call the clone API
+      // Submit the clone job
       const formData = new FormData();
       formData.append('url', url);
       if (prompt) formData.append('prompt', prompt);
+      if (overlay) formData.append('overlay', overlay);
+      formData.append('model', model);
+      formData.append('resolution', resolution);
       if (referenceImage) formData.append('referenceImage', referenceImage);
-      formData.append('style', style);
-      formData.append('gender', gender);
 
       const response = await fetch('/api/clone', {
         method: 'POST',
@@ -130,44 +142,82 @@ export default function CreatePage() {
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data.error || 'Failed to clone video');
+        throw new Error(data.error || 'Failed to submit clone job');
       }
 
-      // Simulate completion
-      setProgress(100);
-      setProgressMessage('Complete!');
-      await new Promise(resolve => setTimeout(resolve, 500));
+      // Job submitted successfully
+      setExternalJobId(data.externalJobId);
+      setStatus('processing');
+      setProgress(10);
+      setProgressMessage('Job queued, starting processing...');
 
-      setResult({
-        videoUrl: data.videoUrl || '/sample-video.mp4',
-        thumbnailUrl: data.thumbnailUrl || '/sample-thumb.jpg',
-        duration: data.duration || '0:15',
-      });
-      setStatus('complete');
+      // Start polling for status
+      pollIntervalRef.current = setInterval(() => {
+        pollJobStatus(data.externalJobId);
+      }, 5000); // Poll every 5 seconds
+
+      // Also poll immediately
+      pollJobStatus(data.externalJobId);
+
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Something went wrong');
       setStatus('error');
-    } finally {
-      cleanup();
     }
   };
 
   const handleReset = () => {
+    if (pollIntervalRef.current) {
+      clearInterval(pollIntervalRef.current);
+    }
     setUrl('');
     setPrompt('');
+    setOverlay('');
     setReferenceImage(null);
     setReferencePreview(null);
     setStatus('idle');
     setProgress(0);
     setProgressMessage('');
-    setResult(null);
+    setVideoUrl(null);
     setError('');
+    setExternalJobId(null);
   };
 
   const handleRegenerate = () => {
+    if (pollIntervalRef.current) {
+      clearInterval(pollIntervalRef.current);
+    }
     setStatus('idle');
-    setResult(null);
+    setVideoUrl(null);
     setProgress(0);
+    setExternalJobId(null);
+  };
+
+  const handleDownload = async () => {
+    if (!videoUrl) return;
+
+    try {
+      // Fetch the video with API key
+      const response = await fetch(videoUrl, {
+        headers: {
+          'X-API-Key': process.env.NEXT_PUBLIC_VIDEO_API_KEY || '',
+        },
+      });
+
+      if (!response.ok) throw new Error('Download failed');
+
+      const blob = await response.blob();
+      const downloadUrl = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = downloadUrl;
+      a.download = `clone-${Date.now()}.mp4`;
+      document.body.appendChild(a);
+      a.click();
+      window.URL.revokeObjectURL(downloadUrl);
+      document.body.removeChild(a);
+    } catch (err) {
+      // Fallback: open in new tab
+      window.open(videoUrl, '_blank');
+    }
   };
 
   return (
@@ -189,22 +239,40 @@ export default function CreatePage() {
                 className="w-full bg-zinc-800/50 border border-zinc-700 rounded-lg px-4 py-3 text-zinc-50 placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/50 focus:border-emerald-500/50 transition-all font-mono text-sm"
               />
               <p className="text-xs text-zinc-500 mt-2">
-                Paste a TikTok or Instagram video URL to clone
+                Supports TikTok, Instagram, YouTube, Twitter, and Facebook
               </p>
             </div>
 
-            {/* Customization Prompt */}
+            {/* Modification Prompt */}
             <div className="bg-zinc-900/50 border border-zinc-800 rounded-xl p-6">
               <label className="block text-sm font-medium text-zinc-300 mb-3">
                 <Sparkles className="inline w-4 h-4 mr-2 -mt-0.5" />
-                Customization (optional)
+                Modifications (optional)
               </label>
               <textarea
                 value={prompt}
                 onChange={(e) => setPrompt(e.target.value)}
-                placeholder="Describe any changes you want... e.g., 'Make the person wear a blue hoodie' or 'Add text overlay saying Get Started'"
+                placeholder="Describe visual or motion changes... e.g., 'change background to office setting' or 'slow pan across the scene'"
                 rows={3}
                 className="w-full bg-zinc-800/50 border border-zinc-700 rounded-lg px-4 py-3 text-zinc-50 placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/50 focus:border-emerald-500/50 transition-all resize-none"
+              />
+              <p className="text-xs text-zinc-500 mt-2">
+                Text/watermark removal is automatic - no need to mention it
+              </p>
+            </div>
+
+            {/* Text Overlay */}
+            <div className="bg-zinc-900/50 border border-zinc-800 rounded-xl p-6">
+              <label className="block text-sm font-medium text-zinc-300 mb-3">
+                <Video className="inline w-4 h-4 mr-2 -mt-0.5" />
+                Text Overlay (optional)
+              </label>
+              <input
+                type="text"
+                value={overlay}
+                onChange={(e) => setOverlay(e.target.value)}
+                placeholder="POV: You just found the best app"
+                className="w-full bg-zinc-800/50 border border-zinc-700 rounded-lg px-4 py-3 text-zinc-50 placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/50 focus:border-emerald-500/50 transition-all"
               />
             </div>
 
@@ -212,7 +280,7 @@ export default function CreatePage() {
             <div className="bg-zinc-900/50 border border-zinc-800 rounded-xl p-6">
               <label className="block text-sm font-medium text-zinc-300 mb-3">
                 <ImageIcon className="inline w-4 h-4 mr-2 -mt-0.5" />
-                Reference Image (optional)
+                Face Reference (optional)
               </label>
 
               {referencePreview ? (
@@ -233,7 +301,7 @@ export default function CreatePage() {
               ) : (
                 <label className="flex flex-col items-center justify-center w-full h-32 border-2 border-dashed border-zinc-700 rounded-lg cursor-pointer hover:border-zinc-600 transition-colors">
                   <Upload className="w-8 h-8 text-zinc-500 mb-2" />
-                  <span className="text-sm text-zinc-500">Upload a reference image</span>
+                  <span className="text-sm text-zinc-500">Upload a face reference</span>
                   <input
                     type="file"
                     accept="image/*"
@@ -243,7 +311,7 @@ export default function CreatePage() {
                 </label>
               )}
               <p className="text-xs text-zinc-500 mt-2">
-                Upload an image to guide the AI character generation
+                Upload an image to use as face reference for the AI character
               </p>
             </div>
 
@@ -262,28 +330,25 @@ export default function CreatePage() {
                 <div className="p-6 pt-2 space-y-4 border-t border-zinc-800">
                   <div className="grid grid-cols-2 gap-4">
                     <div>
-                      <label className="block text-xs font-medium text-zinc-400 mb-2">Style</label>
+                      <label className="block text-xs font-medium text-zinc-400 mb-2">Model</label>
                       <select
-                        value={style}
-                        onChange={(e) => setStyle(e.target.value)}
+                        value={model}
+                        onChange={(e) => setModel(e.target.value as 'full' | 'fast')}
                         className="w-full bg-zinc-800/50 border border-zinc-700 rounded-lg px-3 py-2 text-zinc-50 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/50"
                       >
-                        <option value="realistic">Realistic</option>
-                        <option value="stylized">Stylized</option>
-                        <option value="anime">Anime</option>
-                        <option value="cartoon">Cartoon</option>
+                        <option value="full">Full (Best quality)</option>
+                        <option value="fast">Fast (Quicker)</option>
                       </select>
                     </div>
                     <div>
-                      <label className="block text-xs font-medium text-zinc-400 mb-2">Character</label>
+                      <label className="block text-xs font-medium text-zinc-400 mb-2">Resolution</label>
                       <select
-                        value={gender}
-                        onChange={(e) => setGender(e.target.value)}
+                        value={resolution}
+                        onChange={(e) => setResolution(e.target.value as '480p' | '720p')}
                         className="w-full bg-zinc-800/50 border border-zinc-700 rounded-lg px-3 py-2 text-zinc-50 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/50"
                       >
-                        <option value="female">Female</option>
-                        <option value="male">Male</option>
-                        <option value="neutral">Neutral</option>
+                        <option value="720p">720p (HD)</option>
+                        <option value="480p">480p (Faster)</option>
                       </select>
                     </div>
                   </div>
@@ -294,7 +359,7 @@ export default function CreatePage() {
             {/* Error Message */}
             {error && (
               <div className="bg-red-500/10 border border-red-500/20 rounded-lg px-4 py-3 text-red-400 text-sm flex items-center gap-2">
-                <X className="w-4 h-4" />
+                <X className="w-4 h-4 shrink-0" />
                 {error}
               </div>
             )}
@@ -308,7 +373,7 @@ export default function CreatePage() {
               Clone Video
             </button>
           </form>
-        ) : status === 'validating' || status === 'processing' ? (
+        ) : status === 'submitting' || status === 'processing' ? (
           /* Processing State */
           <div className="bg-zinc-900/50 border border-zinc-800 rounded-xl p-8 text-center">
             <div className="w-20 h-20 rounded-full bg-emerald-500/10 flex items-center justify-center mx-auto mb-6 pulse-glow">
@@ -325,20 +390,20 @@ export default function CreatePage() {
               <div className="h-2 bg-zinc-800 rounded-full overflow-hidden">
                 <div
                   className="h-full bg-gradient-to-r from-emerald-500 to-blue-500 transition-all duration-500 ease-out"
-                  style={{ width: `${progress}%` }}
+                  style={{ width: `${Math.max(progress, 5)}%` }}
                 />
               </div>
               <div className="flex justify-between text-xs text-zinc-500 mt-2">
                 <span>{progress}%</span>
-                <span>~2-3 min</span>
+                <span>~3-6 min</span>
               </div>
             </div>
 
             <p className="text-xs text-zinc-600">
-              This might take a couple minutes. Feel free to grab a coffee.
+              Pipeline: download → analysis → conditioning → generation → mux
             </p>
           </div>
-        ) : status === 'complete' && result ? (
+        ) : status === 'complete' && videoUrl ? (
           /* Complete State */
           <div className="space-y-6">
             <div className="bg-zinc-900/50 border border-zinc-800 rounded-xl p-6">
@@ -349,20 +414,21 @@ export default function CreatePage() {
 
               {/* Video Preview */}
               <div className="aspect-[9/16] max-w-sm mx-auto bg-zinc-800 rounded-xl overflow-hidden relative mb-6">
-                <div className="absolute inset-0 flex items-center justify-center">
-                  <div className="w-16 h-16 rounded-full bg-black/50 flex items-center justify-center backdrop-blur-sm cursor-pointer hover:scale-110 transition-transform">
-                    <Play className="w-7 h-7 text-white ml-1" />
-                  </div>
-                </div>
-                <div className="absolute bottom-4 right-4 bg-black/50 text-white text-xs font-mono px-2 py-1 rounded backdrop-blur-sm">
-                  {result.duration}
-                </div>
+                <video
+                  src={videoUrl}
+                  className="w-full h-full object-contain"
+                  controls
+                  autoPlay
+                  muted
+                  loop
+                  playsInline
+                />
               </div>
 
               {/* Actions */}
               <div className="flex flex-col sm:flex-row gap-3">
                 <button
-                  onClick={() => window.open(result.videoUrl, '_blank')}
+                  onClick={handleDownload}
                   className="flex-1 bg-gradient-to-r from-emerald-500 to-blue-500 text-white font-medium py-3 px-4 rounded-lg hover:opacity-90 transition-opacity flex items-center justify-center gap-2 cursor-pointer"
                 >
                   <Download className="w-4 h-4" />
