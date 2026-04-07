@@ -31,8 +31,9 @@ export async function POST(request: NextRequest) {
 
     // Verify user is authenticated
     const user = await getUser();
+    console.log('Clone API - User check:', user ? `authenticated as ${user.email}` : 'not authenticated');
     if (!user) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+      return NextResponse.json({ error: 'Unauthorized - please log in again' }, { status: 401 });
     }
 
     // Parse form data
