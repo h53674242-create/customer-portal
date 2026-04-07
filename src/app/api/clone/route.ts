@@ -20,6 +20,15 @@ interface CloneJobRequest {
 // POST - Submit a new clone job
 export async function POST(request: NextRequest) {
   try {
+    // Check Video API configuration
+    if (!VIDEO_API_KEY) {
+      console.error('VIDEO_API_KEY not configured');
+      return NextResponse.json(
+        { error: 'Video API not configured. Please contact support.' },
+        { status: 500 }
+      );
+    }
+
     // Verify user is authenticated
     const user = await getUser();
     if (!user) {
@@ -74,10 +83,26 @@ export async function POST(request: NextRequest) {
     });
 
     if (!apiResponse.ok) {
-      const errorData = await apiResponse.json().catch(() => ({}));
-      console.error('Video API error:', errorData);
+      const errorText = await apiResponse.text();
+      console.error('Video API error:', {
+        status: apiResponse.status,
+        statusText: apiResponse.statusText,
+        url: `${VIDEO_API_URL}/api/v1/clone`,
+        body: errorText
+      });
+
+      let errorMessage = 'Failed to submit clone job';
+      try {
+        const errorData = JSON.parse(errorText);
+        errorMessage = errorData.detail || errorData.message || errorMessage;
+      } catch {
+        if (apiResponse.status === 404) {
+          errorMessage = 'Video API endpoint not found. Check API configuration.';
+        }
+      }
+
       return NextResponse.json(
-        { error: errorData.detail || 'Failed to submit clone job' },
+        { error: errorMessage },
         { status: apiResponse.status }
       );
     }
