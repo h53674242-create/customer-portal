@@ -12,7 +12,8 @@ import {
   X,
   LogOut,
   HelpCircle,
-  Zap
+  Zap,
+  CreditCard
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase';
 import { useRouter } from 'next/navigation';
@@ -21,6 +22,7 @@ const mainNavItems = [
   { href: '/explore', label: 'Explore', icon: Compass },
   { href: '/history', label: 'History', icon: History },
   { href: '/schedule', label: 'Schedule', icon: Calendar, badge: 'Soon' },
+  { href: '/billing', label: 'Billing', icon: CreditCard },
 ];
 
 const secondaryNavItems = [
