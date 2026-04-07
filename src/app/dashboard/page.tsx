@@ -13,34 +13,42 @@ const stats = [
 ];
 
 const recentVideos = [
-  { id: 1, thumbnail: '/placeholder.jpg', title: 'Product demo remix', status: 'completed', created: '2 hours ago' },
-  { id: 2, thumbnail: '/placeholder.jpg', title: 'Trending dance clone', status: 'completed', created: '5 hours ago' },
-  { id: 3, thumbnail: '/placeholder.jpg', title: 'Tutorial format', status: 'processing', created: '1 day ago' },
+  { id: 1, title: 'Product demo remix', status: 'completed', created: '2 hours ago' },
+  { id: 2, title: 'Trending dance clone', status: 'completed', created: '5 hours ago' },
+  { id: 3, title: 'Tutorial format', status: 'processing', created: '1 day ago' },
 ];
+
+const colorMap: Record<string, { bg: string; text: string }> = {
+  emerald: { bg: 'bg-[#E8F5ED]', text: 'text-[#1A7F44]' },
+  blue: { bg: 'bg-blue-50', text: 'text-blue-600' },
+  amber: { bg: 'bg-amber-50', text: 'text-amber-600' },
+  purple: { bg: 'bg-purple-50', text: 'text-purple-600' },
+};
 
 export default function DashboardPage() {
   return (
-    <DashboardLayout title="Dashboard" subtitle="Welcome back! Here's what's happening with your content.">
+    <DashboardLayout title="Dashboard" subtitle="Overview of your content performance">
       <div className="p-4 md:p-8 space-y-8">
         {/* Stats Grid */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
           {stats.map((stat) => {
             const Icon = stat.icon;
+            const colors = colorMap[stat.color] || colorMap.emerald;
             return (
               <div
                 key={stat.label}
-                className="bg-zinc-900/50 border border-zinc-800 rounded-xl p-5 hover:border-zinc-700 transition-colors"
+                className="bg-white border border-[#E5E4E0] rounded-2xl p-5 hover:shadow-md transition-shadow"
               >
                 <div className="flex items-center justify-between mb-3">
-                  <span className="text-zinc-500 text-sm">{stat.label}</span>
-                  <div className={`w-8 h-8 rounded-lg bg-${stat.color}-500/10 flex items-center justify-center`}>
-                    <Icon className={`w-4 h-4 text-${stat.color}-400`} />
+                  <span className="text-[#555555] text-sm font-medium">{stat.label}</span>
+                  <div className={`w-9 h-9 rounded-xl ${colors.bg} flex items-center justify-center`}>
+                    <Icon className={`w-4 h-4 ${colors.text}`} />
                   </div>
                 </div>
-                <div className="text-2xl font-bold text-zinc-50 mb-1" style={{ fontFamily: 'var(--font-display)' }}>
+                <div className="text-2xl font-bold text-[#1A1A1A] mb-1">
                   {stat.value}
                 </div>
-                <div className="text-xs text-zinc-500">{stat.change}</div>
+                <div className="text-xs text-[#999999]">{stat.change}</div>
               </div>
             );
           })}
@@ -49,36 +57,32 @@ export default function DashboardPage() {
         {/* Quick Actions */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <Link
-            href="/create"
-            className="group gradient-border p-6 flex items-center justify-between hover:scale-[1.01] transition-transform"
+            href="/explore"
+            className="bg-white border border-[#E5E4E0] rounded-2xl p-6 hover:shadow-md transition-shadow group"
           >
-            <div>
-              <h3 className="text-lg font-semibold text-zinc-50 mb-1" style={{ fontFamily: 'var(--font-display)' }}>
-                Clone a Video
-              </h3>
-              <p className="text-zinc-400 text-sm">
-                Paste a TikTok or Instagram URL and create your own version
-              </p>
-            </div>
-            <div className="w-12 h-12 rounded-xl bg-gradient-to-br from-emerald-500 to-blue-500 flex items-center justify-center group-hover:scale-110 transition-transform">
-              <ArrowRight className="w-5 h-5 text-white" />
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-lg font-semibold text-[#1A1A1A] mb-1">Clone a Video</h3>
+                <p className="text-sm text-[#555555]">Transform viral content into your own</p>
+              </div>
+              <div className="w-12 h-12 rounded-xl bg-[#E8F5ED] flex items-center justify-center group-hover:bg-[#1A7F44] transition-colors">
+                <ArrowRight className="w-5 h-5 text-[#1A7F44] group-hover:text-white transition-colors" />
+              </div>
             </div>
           </Link>
 
           <Link
-            href="/library"
-            className="group bg-zinc-900/50 border border-zinc-800 rounded-xl p-6 flex items-center justify-between hover:border-zinc-700 transition-colors"
+            href="/history"
+            className="bg-white border border-[#E5E4E0] rounded-2xl p-6 hover:shadow-md transition-shadow group"
           >
-            <div>
-              <h3 className="text-lg font-semibold text-zinc-50 mb-1" style={{ fontFamily: 'var(--font-display)' }}>
-                Browse Inspiration
-              </h3>
-              <p className="text-zinc-400 text-sm">
-                Discover trending formats curated by our AI
-              </p>
-            </div>
-            <div className="w-12 h-12 rounded-xl bg-zinc-800 flex items-center justify-center group-hover:bg-zinc-700 transition-colors">
-              <Play className="w-5 h-5 text-zinc-400" />
+            <div className="flex items-center justify-between">
+              <div>
+                <h3 className="text-lg font-semibold text-[#1A1A1A] mb-1">View History</h3>
+                <p className="text-sm text-[#555555]">See all your created videos</p>
+              </div>
+              <div className="w-12 h-12 rounded-xl bg-[#F3F2EE] flex items-center justify-center group-hover:bg-[#1A1A1A] transition-colors">
+                <Video className="w-5 h-5 text-[#555555] group-hover:text-white transition-colors" />
+              </div>
             </div>
           </Link>
         </div>
@@ -86,37 +90,31 @@ export default function DashboardPage() {
         {/* Recent Videos */}
         <div>
           <div className="flex items-center justify-between mb-4">
-            <h2 className="text-lg font-semibold text-zinc-50" style={{ fontFamily: 'var(--font-display)' }}>
-              Recent Creations
-            </h2>
-            <Link href="/history" className="text-sm text-emerald-400 hover:underline">
+            <h2 className="text-lg font-semibold text-[#1A1A1A]">Recent Videos</h2>
+            <Link href="/history" className="text-sm text-[#1A7F44] font-medium hover:underline">
               View all
             </Link>
           </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {recentVideos.map((video) => (
+          <div className="bg-white border border-[#E5E4E0] rounded-2xl overflow-hidden">
+            {recentVideos.map((video, idx) => (
               <div
                 key={video.id}
-                className="video-card bg-zinc-900/50 border border-zinc-800 rounded-xl overflow-hidden cursor-pointer"
+                className={`flex items-center gap-4 p-4 ${idx !== recentVideos.length - 1 ? 'border-b border-[#E5E4E0]' : ''}`}
               >
-                <div className="aspect-[9/16] bg-zinc-800 relative">
-                  <div className="absolute inset-0 flex items-center justify-center">
-                    <div className="w-12 h-12 rounded-full bg-black/50 flex items-center justify-center backdrop-blur-sm">
-                      <Play className="w-5 h-5 text-white ml-0.5" />
-                    </div>
-                  </div>
-                  {video.status === 'processing' && (
-                    <div className="absolute top-2 right-2 bg-amber-500/20 text-amber-400 text-xs font-medium px-2 py-1 rounded-full flex items-center gap-1">
-                      <div className="w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse" />
-                      Processing
-                    </div>
-                  )}
+                <div className="w-16 h-16 bg-[#F3F2EE] rounded-xl flex items-center justify-center">
+                  <Play className="w-6 h-6 text-[#999999]" />
                 </div>
-                <div className="p-4">
-                  <h3 className="text-sm font-medium text-zinc-50 truncate">{video.title}</h3>
-                  <p className="text-xs text-zinc-500 mt-1">{video.created}</p>
+                <div className="flex-1 min-w-0">
+                  <h4 className="font-medium text-[#1A1A1A] truncate">{video.title}</h4>
+                  <p className="text-sm text-[#999999]">{video.created}</p>
                 </div>
+                <span className={`text-xs font-semibold px-2.5 py-1 rounded-full ${
+                  video.status === 'completed'
+                    ? 'bg-[#E8F5ED] text-[#1A7F44]'
+                    : 'bg-amber-50 text-amber-600'
+                }`}>
+                  {video.status === 'completed' ? 'Completed' : 'Processing'}
+                </span>
               </div>
             ))}
           </div>
