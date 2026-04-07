@@ -42,7 +42,7 @@ export async function middleware(request: NextRequest) {
   } = await supabase.auth.getUser();
 
   // Protected routes - redirect to login if not authenticated
-  const protectedPaths = ['/dashboard', '/create', '/history', '/library'];
+  const protectedPaths = ['/explore', '/history', '/schedule', '/dashboard'];
   const isProtectedPath = protectedPaths.some(path =>
     request.nextUrl.pathname.startsWith(path)
   );
@@ -57,14 +57,14 @@ export async function middleware(request: NextRequest) {
   // Redirect logged-in users away from auth pages
   if (user && request.nextUrl.pathname.startsWith('/auth/login')) {
     const url = request.nextUrl.clone();
-    url.pathname = '/dashboard';
+    url.pathname = '/explore';
     return NextResponse.redirect(url);
   }
 
-  // Redirect root to dashboard for logged-in users, login for others
+  // Redirect root to explore for logged-in users, login for others
   if (request.nextUrl.pathname === '/') {
     const url = request.nextUrl.clone();
-    url.pathname = user ? '/dashboard' : '/auth/login';
+    url.pathname = user ? '/explore' : '/auth/login';
     return NextResponse.redirect(url);
   }
 
