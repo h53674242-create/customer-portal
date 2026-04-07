@@ -98,22 +98,22 @@ export default function VideoModal({ video, onClose, onClone }: VideoModalProps)
         </div>
 
         {/* Video Player */}
-        <div className="relative bg-black aspect-[9/16] max-h-[50vh]">
+        <div className="relative bg-black w-full" style={{ maxHeight: '50vh' }}>
           {video.video_url ? (
             <video
               src={video.video_url}
               poster={video.thumbnail_url}
               controls
-              className="w-full h-full object-contain"
+              className="w-full max-h-[50vh] object-cover"
               onPlay={() => setIsPlaying(true)}
               onPause={() => setIsPlaying(false)}
             />
           ) : (
-            <div className="relative w-full h-full">
+            <div className="relative w-full">
               <img
                 src={video.thumbnail_url}
                 alt=""
-                className="w-full h-full object-cover"
+                className="w-full max-h-[50vh] object-cover"
               />
               <div className="absolute inset-0 flex items-center justify-center bg-black/40">
                 <a
