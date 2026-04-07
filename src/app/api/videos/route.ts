@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createServerSupabaseClient, getUser } from '@/lib/supabase-server';
+import { createRouteHandlerClient, getUserFromRequest } from '@/lib/supabase-server';
 
 // GET - List user's videos/clone jobs
 export async function GET(request: NextRequest) {
-  const user = await getUser();
+  const user = await getUserFromRequest(request);
   if (!user) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
@@ -13,7 +13,7 @@ export async function GET(request: NextRequest) {
   const limit = parseInt(searchParams.get('limit') || '50');
   const offset = parseInt(searchParams.get('offset') || '0');
 
-  const supabase = await createServerSupabaseClient();
+  const supabase = await createRouteHandlerClient(request);
 
   let query = supabase
     .from('clone_jobs')
@@ -38,7 +38,7 @@ export async function GET(request: NextRequest) {
 
 // DELETE - Delete a video/clone job
 export async function DELETE(request: NextRequest) {
-  const user = await getUser();
+  const user = await getUserFromRequest(request);
   if (!user) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
@@ -50,7 +50,7 @@ export async function DELETE(request: NextRequest) {
     return NextResponse.json({ error: 'Video ID required' }, { status: 400 });
   }
 
-  const supabase = await createServerSupabaseClient();
+  const supabase = await createRouteHandlerClient(request);
 
   const { error } = await supabase
     .from('clone_jobs')
