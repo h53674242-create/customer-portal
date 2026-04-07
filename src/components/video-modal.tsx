@@ -105,7 +105,9 @@ export default function VideoModal({ video, onClose, onClone }: VideoModalProps)
               poster={video.thumbnail_url}
               controls
               autoPlay
+              muted
               playsInline
+              loop
               className="w-full max-h-[50vh] object-cover"
               onPlay={() => setIsPlaying(true)}
               onPause={() => setIsPlaying(false)}

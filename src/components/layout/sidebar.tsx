@@ -22,7 +22,6 @@ const mainNavItems = [
   { href: '/explore', label: 'Explore', icon: Compass },
   { href: '/history', label: 'History', icon: History },
   { href: '/schedule', label: 'Schedule', icon: Calendar, badge: 'Soon' },
-  { href: '/billing', label: 'Billing', icon: CreditCard },
 ];
 
 const secondaryNavItems = [
@@ -101,6 +100,18 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
 
       {/* Footer */}
       <div className="p-3 border-t border-[#E5E4E0] space-y-1">
+        <Link
+          href="/billing"
+          onClick={onNavigate}
+          className={`flex items-center px-3 py-2.5 text-sm font-medium transition-all rounded-xl ${
+            pathname === '/billing'
+              ? 'text-[#1A7F44] bg-[#E8F5ED]'
+              : 'text-[#555555] hover:text-[#1A1A1A] hover:bg-[#F3F2EE]'
+          }`}
+        >
+          <CreditCard className={`w-[18px] h-[18px] mr-3 ${pathname === '/billing' ? 'text-[#1A7F44]' : ''}`} />
+          Billing
+        </Link>
         <Link
           href="/help"
           className="flex items-center px-3 py-2.5 text-sm font-medium text-[#555555] hover:text-[#1A1A1A] hover:bg-[#F3F2EE] rounded-xl transition-all"
