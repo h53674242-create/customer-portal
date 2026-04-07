@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createServerSupabaseClient, getUser } from '@/lib/supabase-server';
+import { createRouteHandlerClient, getUserFromRequest } from '@/lib/supabase-server';
 
 // Video Clone API configuration
 const VIDEO_API_URL = process.env.VIDEO_API_URL || 'http://88.198.39.45';
@@ -30,7 +30,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Verify user is authenticated
-    const user = await getUser();
+    const user = await getUserFromRequest(request);
     console.log('Clone API - User check:', user ? `authenticated as ${user.email}` : 'not authenticated');
     if (!user) {
       return NextResponse.json({ error: 'Unauthorized - please log in again' }, { status: 401 });
@@ -112,7 +112,7 @@ export async function POST(request: NextRequest) {
     const externalJobId = apiResult.job_id;
 
     // Store in our database
-    const supabase = await createServerSupabaseClient();
+    const supabase = await createRouteHandlerClient(request);
     const { data: job, error: dbError } = await supabase
       .from('clone_jobs')
       .insert({
@@ -154,7 +154,7 @@ export async function POST(request: NextRequest) {
 // GET - Check job status
 export async function GET(request: NextRequest) {
   try {
-    const user = await getUser();
+    const user = await getUserFromRequest(request);
     if (!user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
@@ -171,7 +171,7 @@ export async function GET(request: NextRequest) {
 
     // If we have our internal job ID, look up the external ID
     if (jobId && !externalJobId) {
-      const supabase = await createServerSupabaseClient();
+      const supabase = await createRouteHandlerClient(request);
       const { data: job } = await supabase
         .from('clone_jobs')
         .select('metadata')
@@ -223,7 +223,7 @@ export async function GET(request: NextRequest) {
 
       // Update our database
       if (jobId) {
-        const supabase = await createServerSupabaseClient();
+        const supabase = await createRouteHandlerClient(request);
         await supabase
           .from('clone_jobs')
           .update({
@@ -241,7 +241,7 @@ export async function GET(request: NextRequest) {
       response.error = statusData.error || 'Clone job failed';
 
       if (jobId) {
-        const supabase = await createServerSupabaseClient();
+        const supabase = await createRouteHandlerClient(request);
         await supabase
           .from('clone_jobs')
           .update({
