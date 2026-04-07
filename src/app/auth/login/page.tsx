@@ -1,20 +1,44 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { createClient } from '@/lib/supabase';
-import { Zap, Mail, ArrowRight, Loader2, Check } from 'lucide-react';
+import { Zap, Mail, ArrowRight, Loader2, Check, AlertTriangle } from 'lucide-react';
 
 export default function LoginPage() {
   const [email, setEmail] = useState('');
   const [loading, setLoading] = useState(false);
   const [sent, setSent] = useState(false);
   const [error, setError] = useState('');
+  const [configStatus, setConfigStatus] = useState<'checking' | 'ok' | 'missing'>('checking');
   const supabase = createClient();
+
+  useEffect(() => {
+    // Check if Supabase is configured
+    const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+
+    if (!url || !key) {
+      setConfigStatus('missing');
+      console.error('Supabase config missing:', {
+        hasUrl: !!url,
+        hasKey: !!key,
+        urlPrefix: url?.substring(0, 30)
+      });
+    } else {
+      setConfigStatus('ok');
+      console.log('Supabase configured:', {
+        url: url.substring(0, 40) + '...',
+        keyPrefix: key.substring(0, 20) + '...'
+      });
+    }
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
     setError('');
+
+    console.log('Attempting sign in for:', email);
 
     const { error } = await supabase.auth.signInWithOtp({
       email,
@@ -24,9 +48,11 @@ export default function LoginPage() {
     });
 
     if (error) {
+      console.error('Sign in error:', error);
       setError(error.message);
       setLoading(false);
     } else {
+      console.log('Magic link sent successfully');
       setSent(true);
       setLoading(false);
     }
@@ -79,6 +105,15 @@ export default function LoginPage() {
                     />
                   </div>
                 </div>
+
+                {configStatus === 'missing' && (
+                  <div className="text-yellow-400 text-sm bg-yellow-400/10 border border-yellow-400/20 rounded-lg px-4 py-3 flex items-start gap-2">
+                    <AlertTriangle className="w-5 h-5 flex-shrink-0 mt-0.5" />
+                    <div>
+                      <strong>Configuration Issue:</strong> Supabase environment variables not found. Check Netlify env vars.
+                    </div>
+                  </div>
+                )}
 
                 {error && (
                   <div className="text-red-400 text-sm bg-red-400/10 border border-red-400/20 rounded-lg px-4 py-3">
