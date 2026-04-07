@@ -14,10 +14,25 @@ import {
   X,
   ChevronDown,
   Sparkles,
-  Download
+  Download,
+  Tag
 } from 'lucide-react';
 
 type CloneStatus = 'idle' | 'submitting' | 'processing' | 'complete' | 'error';
+
+type NicheFilter = 'all' | 'fitness' | 'food' | 'comedy' | 'beauty' | 'tech' | 'dance' | 'pets' | 'lifestyle';
+
+const nicheFilters: { id: NicheFilter; label: string }[] = [
+  { id: 'all', label: 'All' },
+  { id: 'fitness', label: 'Fitness' },
+  { id: 'food', label: 'Food' },
+  { id: 'comedy', label: 'Comedy' },
+  { id: 'beauty', label: 'Beauty' },
+  { id: 'tech', label: 'Tech' },
+  { id: 'dance', label: 'Dance' },
+  { id: 'pets', label: 'Pets' },
+  { id: 'lifestyle', label: 'Lifestyle' },
+];
 
 interface JobStatus {
   status: string;
@@ -45,6 +60,7 @@ interface TrendingVideo {
   };
   tags: string[];
   gender: 'male' | 'female' | null;
+  niche?: string;
   duration: number;
   caption: string;
   created_at: string;
@@ -70,17 +86,21 @@ export default function ExplorePage() {
   const [videoUrl, setVideoUrl] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [activeTab, setActiveTab] = useState('trending');
+  const [selectedNiche, setSelectedNiche] = useState<NicheFilter>('all');
   const [showCloneModal, setShowCloneModal] = useState(false);
   const [selectedVideo, setSelectedVideo] = useState<TrendingVideo | null>(null);
   const [trendingVideos, setTrendingVideos] = useState<TrendingVideo[]>([]);
   const [loading, setLoading] = useState(true);
   const pollIntervalRef = useRef<NodeJS.Timeout | null>(null);
+  const nicheScrollRef = useRef<HTMLDivElement | null>(null);
 
-  // Fetch trending videos
+  // Fetch trending videos based on selected niche
   useEffect(() => {
     async function fetchTrending() {
+      setLoading(true);
       try {
-        const res = await fetch('/api/trending');
+        const nicheParam = selectedNiche === 'all' ? '' : selectedNiche;
+        const res = await fetch(`/api/trending?niche=${nicheParam}&limit=20`);
         const data = await res.json();
         setTrendingVideos(data.videos || []);
       } catch (err) {
@@ -90,7 +110,7 @@ export default function ExplorePage() {
       }
     }
     fetchTrending();
-  }, []);
+  }, [selectedNiche]);
 
   // Cleanup polling on unmount
   useEffect(() => {
@@ -252,7 +272,7 @@ export default function ExplorePage() {
         </div>
 
         {/* Filter Tabs */}
-        <div className="flex items-center justify-between mb-6">
+        <div className="flex items-center justify-between mb-4">
           <div className="flex items-center gap-1 bg-white rounded-xl p-1 border border-[#E5E4E0]">
             {filterTabs.map((tab) => {
               const Icon = tab.icon;
@@ -277,6 +297,29 @@ export default function ExplorePage() {
             Filter
             <ChevronDown className="w-4 h-4" />
           </button>
+        </div>
+
+        {/* Niche Filter Chips */}
+        <div className="mb-6 -mx-4 md:mx-0">
+          <div
+            ref={nicheScrollRef}
+            className="flex gap-2 overflow-x-auto px-4 md:px-0 pb-2 scrollbar-hide"
+            style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
+          >
+            {nicheFilters.map((niche) => (
+              <button
+                key={niche.id}
+                onClick={() => setSelectedNiche(niche.id)}
+                className={`flex-shrink-0 px-4 py-2 text-sm font-medium rounded-full transition-all cursor-pointer ${
+                  selectedNiche === niche.id
+                    ? 'bg-[#1A7F44] text-white'
+                    : 'bg-[#F3F2EE] text-[#555555] hover:bg-[#E5E4E0] hover:text-[#1A1A1A]'
+                }`}
+              >
+                {niche.label}
+              </button>
+            ))}
+          </div>
         </div>
 
         {/* Video Grid */}
@@ -315,6 +358,12 @@ export default function ExplorePage() {
                           : 'bg-blue-500 text-white'
                       }`}>
                         {video.gender === 'female' ? '♀' : '♂'}
+                      </span>
+                    )}
+                    {video.niche && (
+                      <span className="px-2 py-1 text-xs font-semibold bg-purple-500 text-white rounded-lg flex items-center gap-1">
+                        <Tag className="w-3 h-3" />
+                        {video.niche.charAt(0).toUpperCase() + video.niche.slice(1)}
                       </span>
                     )}
                   </div>

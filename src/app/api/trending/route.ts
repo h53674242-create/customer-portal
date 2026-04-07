@@ -1,9 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
+import { memoryCache, cacheKeys, cacheTTL } from '@/lib/cache/memory-cache';
+import { transformRowToTrendingVideo, TrendingVideoRow } from '@/lib/scrapecreators';
 
-// Fallback videos for when Supabase table doesn't exist yet
+// Fallback videos for when Supabase table doesn't exist yet or is empty
 // Using publicly hosted sample videos that will actually play
-const fallbackVideos = [
+const FALLBACK_VIDEOS = [
   {
     id: 'sample-1',
     tiktok_url: 'https://www.tiktok.com/@charlidamelio/video/7327594957289274666',
@@ -187,81 +189,111 @@ export async function GET(request: NextRequest) {
   const limit = parseInt(searchParams.get('limit') || '20');
   const offset = parseInt(searchParams.get('offset') || '0');
   const category = searchParams.get('category');
+  const niche = searchParams.get('niche');
+  const page = Math.floor(offset / limit) + 1;
 
-  // Try to read from Supabase first
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  // Check memory cache first
+  const filterKey = niche || category || 'all';
+  const cacheKey = cacheKeys.trending(page, filterKey);
+  const cached = memoryCache.get<{
+    videos: ReturnType<typeof transformRowToTrendingVideo>[];
+    total: number;
+    hasMore: boolean;
+    source: string;
+  }>(cacheKey);
 
-  if (supabaseUrl && supabaseServiceKey) {
-    try {
-      const supabase = createClient(supabaseUrl, supabaseServiceKey);
-
-      let query = supabase
-        .from('trending_videos')
-        .select('*')
-        .order('views', { ascending: false })
-        .range(offset, offset + limit - 1);
-
-      if (category && category !== 'all') {
-        query = query.contains('tags', [category]);
+  if (cached) {
+    return NextResponse.json({
+      ...cached,
+      source: 'cache'
+    }, {
+      headers: {
+        'X-Cache': 'HIT',
+        'Cache-Control': 'public, max-age=300, stale-while-revalidate=60'
       }
+    });
+  }
 
-      const { data, error, count } = await query;
+  // Query database
+  const supabase = createClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.SUPABASE_SERVICE_ROLE_KEY!
+  );
 
-      if (!error && data && data.length > 0) {
-        // Transform Supabase data to match expected format
-        const videos = data.map(row => ({
-          id: row.id,
-          tiktok_url: row.tiktok_url,
-          video_url: row.video_url,
-          thumbnail_url: row.thumbnail_url,
-          creator: {
-            username: row.creator_username,
-            display_name: row.creator_display_name,
-            avatar_url: row.creator_avatar_url,
-          },
-          stats: {
-            likes: row.likes,
-            comments: row.comments,
-            shares: row.shares,
-            views: row.views,
-          },
-          tags: row.tags || [],
-          gender: row.gender,
-          duration: row.duration,
-          caption: row.caption,
-          created_at: row.posted_at || row.created_at,
-        }));
+  try {
+    let query = supabase
+      .from('trending_videos')
+      .select('*', { count: 'exact' })
+      .eq('is_active', true)
+      .order('engagement_rate', { ascending: false })
+      .range(offset, offset + limit - 1);
 
-        return NextResponse.json({
-          videos,
-          total: count || videos.length,
-          hasMore: offset + limit < (count || videos.length),
-          source: 'supabase',
-        });
-      }
-    } catch (err) {
-      console.error('Supabase query failed, using fallback:', err);
+    // Apply niche/category filter
+    const filterNiche = niche || category;
+    if (filterNiche && filterNiche !== 'all') {
+      // Try exact niche match first, then fall back to tags
+      query = query.or(`niche.eq.${filterNiche},tags.cs.{${filterNiche}}`);
     }
+
+    const { data, error, count } = await query;
+
+    if (error) {
+      console.error('Database error:', error);
+      throw error;
+    }
+
+    // If we have data, transform and return it
+    if (data && data.length > 0) {
+      const videos = data.map((row: TrendingVideoRow) => transformRowToTrendingVideo(row));
+
+      const response = {
+        videos,
+        total: count || videos.length,
+        hasMore: offset + limit < (count || 0),
+        source: 'database'
+      };
+
+      // Cache the response
+      memoryCache.set(cacheKey, response, cacheTTL.TRENDING);
+
+      return NextResponse.json(response, {
+        headers: {
+          'X-Cache': 'MISS',
+          'Cache-Control': 'public, max-age=300, stale-while-revalidate=60'
+        }
+      });
+    }
+
+    // Fall back to sample videos only if database is empty
+    let filteredVideos = [...FALLBACK_VIDEOS];
+    if (filterNiche && filterNiche !== 'all') {
+      filteredVideos = FALLBACK_VIDEOS.filter(v =>
+        v.tags.some(tag => tag.toLowerCase().includes(filterNiche.toLowerCase()))
+      );
+    }
+
+    const paginatedVideos = filteredVideos.slice(offset, offset + limit);
+
+    return NextResponse.json({
+      videos: paginatedVideos,
+      total: filteredVideos.length,
+      hasMore: offset + limit < filteredVideos.length,
+      source: 'fallback'
+    }, {
+      headers: {
+        'Cache-Control': 'public, max-age=60'
+      }
+    });
+
+  } catch (error) {
+    console.error('Trending API error:', error);
+
+    // Return fallback on any error
+    return NextResponse.json({
+      videos: FALLBACK_VIDEOS.slice(offset, offset + limit),
+      total: FALLBACK_VIDEOS.length,
+      hasMore: offset + limit < FALLBACK_VIDEOS.length,
+      source: 'fallback'
+    }, { status: 200 }); // Return 200 with fallback, not 500
   }
-
-  // Use fallback videos
-  let videos = [...fallbackVideos];
-
-  // Filter by category if provided
-  if (category && category !== 'all') {
-    videos = videos.filter(v =>
-      v.tags.some(tag => tag.toLowerCase() === category.toLowerCase())
-    );
-  }
-
-  // Paginate
-  const paginatedVideos = videos.slice(offset, offset + limit);
-
-  return NextResponse.json({
-    videos: paginatedVideos,
-    total: videos.length,
-    hasMore: offset + limit < videos.length,
-    source: 'fallback',
-  });
 }

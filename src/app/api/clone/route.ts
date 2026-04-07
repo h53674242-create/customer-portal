@@ -5,6 +5,64 @@ import { createRouteHandlerClient, getUserFromRequest } from '@/lib/supabase-ser
 const VIDEO_API_URL = process.env.VIDEO_API_URL || 'http://88.198.39.45';
 const VIDEO_API_KEY = process.env.VIDEO_API_KEY || '';
 
+// Timeout configuration (30 seconds)
+const TIMEOUT_MS = 30000;
+
+/**
+ * Fetch with timeout support using AbortController
+ */
+async function fetchWithTimeout(url: string, options: RequestInit, timeoutMs = TIMEOUT_MS): Promise<Response> {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+
+  try {
+    const response = await fetch(url, {
+      ...options,
+      signal: controller.signal
+    });
+    return response;
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
+/**
+ * Fetch with retry logic and exponential backoff
+ * - 3 attempts by default
+ * - Exponential backoff: 1s, 2s, 4s (capped at 10s)
+ * - Does not retry on timeout (AbortError)
+ */
+async function fetchWithRetry(url: string, options: RequestInit, maxRetries = 3): Promise<Response> {
+  let lastError: Error | null = null;
+
+  for (let attempt = 0; attempt < maxRetries; attempt++) {
+    try {
+      return await fetchWithTimeout(url, options);
+    } catch (error) {
+      lastError = error as Error;
+
+      // Don't retry on abort (timeout) - fail immediately
+      if (error instanceof Error && error.name === 'AbortError') {
+        throw new Error(`Request timeout after ${TIMEOUT_MS}ms`);
+      }
+
+      // Log retry attempt
+      console.warn(`Fetch attempt ${attempt + 1}/${maxRetries} failed:`, {
+        url,
+        error: lastError.message,
+      });
+
+      // Wait before retrying (exponential backoff)
+      if (attempt < maxRetries - 1) {
+        const delay = Math.min(1000 * Math.pow(2, attempt), 10000);
+        await new Promise(resolve => setTimeout(resolve, delay));
+      }
+    }
+  }
+
+  throw lastError;
+}
+
 interface CloneJobRequest {
   video_url: string;
   modify?: string;
@@ -73,15 +131,37 @@ export async function POST(request: NextRequest) {
       cloneRequest.overlay = overlay;
     }
 
-    // Submit to Video Clone API
-    const apiResponse = await fetch(`${VIDEO_API_URL}/api/v1/clone`, {
-      method: 'POST',
-      headers: {
-        'X-API-Key': VIDEO_API_KEY,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify(cloneRequest),
-    });
+    // Submit to Video Clone API with retry logic
+    let apiResponse: Response;
+    try {
+      apiResponse = await fetchWithRetry(`${VIDEO_API_URL}/api/v1/clone`, {
+        method: 'POST',
+        headers: {
+          'X-API-Key': VIDEO_API_KEY,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(cloneRequest),
+      });
+    } catch (error) {
+      const errorMessage = error instanceof Error ? error.message : 'Network error';
+      console.error('Video API network error:', {
+        url: `${VIDEO_API_URL}/api/v1/clone`,
+        error: errorMessage,
+      });
+
+      // Distinguish between timeout and other network errors
+      if (errorMessage.includes('timeout')) {
+        return NextResponse.json(
+          { error: 'Video API request timed out. Please try again.' },
+          { status: 504 }
+        );
+      }
+
+      return NextResponse.json(
+        { error: `Network error: ${errorMessage}` },
+        { status: 503 }
+      );
+    }
 
     if (!apiResponse.ok) {
       const errorText = await apiResponse.text();
@@ -99,6 +179,10 @@ export async function POST(request: NextRequest) {
       } catch {
         if (apiResponse.status === 404) {
           errorMessage = 'Video API endpoint not found. Check API configuration.';
+        } else if (apiResponse.status === 429) {
+          errorMessage = 'Too many requests. Please wait and try again.';
+        } else if (apiResponse.status >= 500) {
+          errorMessage = 'Video API server error. Please try again later.';
         }
       }
 
@@ -188,16 +272,51 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: 'Job not found' }, { status: 404 });
     }
 
-    // Poll Video Clone API for status
-    const statusResponse = await fetch(`${VIDEO_API_URL}/api/v1/jobs/${externalId}`, {
-      headers: {
-        'X-API-Key': VIDEO_API_KEY,
-      },
-    });
+    // Poll Video Clone API for status with timeout
+    let statusResponse: Response;
+    try {
+      statusResponse = await fetchWithTimeout(`${VIDEO_API_URL}/api/v1/jobs/${externalId}`, {
+        headers: {
+          'X-API-Key': VIDEO_API_KEY,
+        },
+      });
+    } catch (error) {
+      const errorMessage = error instanceof Error ? error.message : 'Network error';
+      console.error('Status polling error:', {
+        url: `${VIDEO_API_URL}/api/v1/jobs/${externalId}`,
+        error: errorMessage,
+      });
+
+      // Distinguish between timeout and other network errors
+      if (errorMessage.includes('timeout')) {
+        return NextResponse.json(
+          { error: 'Status check timed out. Please try again.' },
+          { status: 504 }
+        );
+      }
+
+      return NextResponse.json(
+        { error: `Network error: ${errorMessage}` },
+        { status: 503 }
+      );
+    }
 
     if (!statusResponse.ok) {
+      console.error('Status API error:', {
+        status: statusResponse.status,
+        statusText: statusResponse.statusText,
+        jobId: externalId,
+      });
+
+      let errorMessage = 'Failed to fetch job status';
+      if (statusResponse.status === 404) {
+        errorMessage = 'Job not found on video server';
+      } else if (statusResponse.status >= 500) {
+        errorMessage = 'Video API server error';
+      }
+
       return NextResponse.json(
-        { error: 'Failed to fetch job status' },
+        { error: errorMessage },
         { status: statusResponse.status }
       );
     }
