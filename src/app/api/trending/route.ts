@@ -2,16 +2,17 @@ import { NextRequest, NextResponse } from 'next/server';
 
 // Mock trending videos - replace with real trendfinder data
 // Structure matches what trendfinder would return
+// Mock trending videos - no video_url so modal shows "Watch on TikTok" button
+// TODO: Wire to real social-intel LanceDB data
 const mockTrendingVideos = [
   {
     id: 'v1',
     tiktok_url: 'https://www.tiktok.com/@robyn.talkfeelgrow/video/7449012345678901234',
-    video_url: 'https://v16-webapp-prime.tiktok.com/video/example1.mp4',
-    thumbnail_url: 'https://p16-sign-sg.tiktokcdn.com/obj/example1.jpeg',
+    thumbnail_url: 'https://picsum.photos/seed/ugc1/400/700',
     creator: {
       username: 'robyn.talkfeelgrow',
       display_name: 'Robyn: Talk, Feel, Grow',
-      avatar_url: 'https://p16-sign-sg.tiktokcdn.com/avatar/example1.jpeg',
+      avatar_url: null,
     },
     stats: {
       likes: 1500000,
@@ -20,7 +21,7 @@ const mockTrendingVideos = [
       views: 8200000,
     },
     tags: ['UGC Reaction', 'Daily Life', 'Relatable'],
-    gender: 'female',
+    gender: 'female' as const,
     duration: 5,
     caption: "when he's nonchalant with other people but clingy with me",
     created_at: '2024-01-15T10:30:00Z',
@@ -28,7 +29,6 @@ const mockTrendingVideos = [
   {
     id: 'v2',
     tiktok_url: 'https://www.tiktok.com/@foodie.creator/video/7449012345678901235',
-    video_url: 'https://v16-webapp-prime.tiktok.com/video/example2.mp4',
     thumbnail_url: 'https://picsum.photos/seed/food1/400/700',
     creator: {
       username: 'foodie.creator',
@@ -42,15 +42,14 @@ const mockTrendingVideos = [
       views: 4100000,
     },
     tags: ['Food', 'Recipe', 'Cooking'],
-    gender: 'male',
+    gender: 'male' as const,
     duration: 15,
-    caption: 'This 2-ingredient pasta hack will blow your mind 🍝',
+    caption: 'This 2-ingredient pasta hack will blow your mind',
     created_at: '2024-01-14T15:20:00Z',
   },
   {
     id: 'v3',
     tiktok_url: 'https://www.tiktok.com/@fitness.girl/video/7449012345678901236',
-    video_url: 'https://v16-webapp-prime.tiktok.com/video/example3.mp4',
     thumbnail_url: 'https://picsum.photos/seed/fit1/400/600',
     creator: {
       username: 'fitness.girl',
@@ -64,15 +63,14 @@ const mockTrendingVideos = [
       views: 12000000,
     },
     tags: ['Fitness', 'Workout', 'Motivation'],
-    gender: 'female',
+    gender: 'female' as const,
     duration: 12,
-    caption: 'POV: You finally hit your PR after 6 months 💪',
+    caption: 'POV: You finally hit your PR after 6 months',
     created_at: '2024-01-14T09:45:00Z',
   },
   {
     id: 'v4',
     tiktok_url: 'https://www.tiktok.com/@comedy.king/video/7449012345678901237',
-    video_url: 'https://v16-webapp-prime.tiktok.com/video/example4.mp4',
     thumbnail_url: 'https://picsum.photos/seed/comedy1/400/550',
     creator: {
       username: 'comedy.king',
@@ -86,15 +84,14 @@ const mockTrendingVideos = [
       views: 18000000,
     },
     tags: ['Comedy', 'Skit', 'Funny'],
-    gender: 'male',
+    gender: 'male' as const,
     duration: 8,
-    caption: 'When your mom finds your secret snack stash 😂',
+    caption: 'When your mom finds your secret snack stash',
     created_at: '2024-01-13T18:30:00Z',
   },
   {
     id: 'v5',
     tiktok_url: 'https://www.tiktok.com/@beauty.babe/video/7449012345678901238',
-    video_url: 'https://v16-webapp-prime.tiktok.com/video/example5.mp4',
     thumbnail_url: 'https://picsum.photos/seed/beauty1/400/680',
     creator: {
       username: 'beauty.babe',
@@ -108,15 +105,14 @@ const mockTrendingVideos = [
       views: 9500000,
     },
     tags: ['Beauty', 'Makeup', 'Tutorial'],
-    gender: 'female',
+    gender: 'female' as const,
     duration: 20,
-    caption: 'Clean girl makeup in under 5 minutes ✨',
+    caption: 'Clean girl makeup in under 5 minutes',
     created_at: '2024-01-13T12:00:00Z',
   },
   {
     id: 'v6',
     tiktok_url: 'https://www.tiktok.com/@tech.tips/video/7449012345678901239',
-    video_url: 'https://v16-webapp-prime.tiktok.com/video/example6.mp4',
     thumbnail_url: 'https://picsum.photos/seed/tech1/400/500',
     creator: {
       username: 'tech.tips',
@@ -130,7 +126,7 @@ const mockTrendingVideos = [
       views: 3200000,
     },
     tags: ['Tech', 'iPhone', 'Tips'],
-    gender: 'male',
+    gender: 'male' as const,
     duration: 10,
     caption: 'iPhone settings you NEED to change right now',
     created_at: '2024-01-12T20:15:00Z',
@@ -138,7 +134,6 @@ const mockTrendingVideos = [
   {
     id: 'v7',
     tiktok_url: 'https://www.tiktok.com/@dance.queen/video/7449012345678901240',
-    video_url: 'https://v16-webapp-prime.tiktok.com/video/example7.mp4',
     thumbnail_url: 'https://picsum.photos/seed/dance1/400/720',
     creator: {
       username: 'dance.queen',
@@ -152,15 +147,14 @@ const mockTrendingVideos = [
       views: 25000000,
     },
     tags: ['Dance', 'Trending', 'Challenge'],
-    gender: 'female',
+    gender: 'female' as const,
     duration: 7,
-    caption: 'New dance trend 🔥 tutorial coming soon',
+    caption: 'New dance trend - tutorial coming soon',
     created_at: '2024-01-12T14:30:00Z',
   },
   {
     id: 'v8',
     tiktok_url: 'https://www.tiktok.com/@pet.lovers/video/7449012345678901241',
-    video_url: 'https://v16-webapp-prime.tiktok.com/video/example8.mp4',
     thumbnail_url: 'https://picsum.photos/seed/pet1/400/580',
     creator: {
       username: 'pet.lovers',
@@ -176,7 +170,7 @@ const mockTrendingVideos = [
     tags: ['Pets', 'Dogs', 'Cute'],
     gender: null,
     duration: 6,
-    caption: 'My golden retriever meeting his baby brother for the first time 🥹',
+    caption: 'My golden retriever meeting his baby brother for the first time',
     created_at: '2024-01-11T16:45:00Z',
   },
 ];
