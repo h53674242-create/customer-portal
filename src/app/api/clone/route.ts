@@ -73,6 +73,7 @@ interface CloneJobRequest {
   model?: 'full' | 'fast';
   resolution?: '480p' | '720p';
   ratio?: string;
+  webhook_url?: string;
 }
 
 // POST - Submit a new clone job
@@ -129,6 +130,14 @@ export async function POST(request: NextRequest) {
     }
     if (overlay) {
       cloneRequest.overlay = overlay;
+    }
+
+    // Register webhook callback so the Video API pushes terminal state
+    // to us instead of us polling. Falls through harmlessly if the URL
+    // env var isn't set (API keeps working, client just has to poll).
+    const appUrl = process.env.NEXT_PUBLIC_APP_URL;
+    if (appUrl) {
+      cloneRequest.webhook_url = `${appUrl}/api/webhooks/video-clone`;
     }
 
     // Submit to Video Clone API with retry logic
