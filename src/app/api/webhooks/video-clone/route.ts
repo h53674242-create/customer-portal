@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import crypto from 'node:crypto';
+import { notifyCloneEvent } from '@/lib/slack-notify';
 
 // Force Node.js runtime — the crypto.timingSafeEqual path and raw body
 // handling below assume Node, not Edge.
@@ -187,6 +188,32 @@ export async function POST(request: NextRequest) {
     console.error('[webhook] clone_jobs update failed:', updateErr);
     // Return 500 so the worker retries — the event wasn't fully handled.
     return NextResponse.json({ error: 'update failed' }, { status: 500 });
+  }
+
+  // Look up the user email for the Slack notification. Not fatal if missing.
+  let userEmail: string | null = null;
+  try {
+    const { data: jobRow } = await supabase
+      .from('clone_jobs')
+      .select('user_id, source_url')
+      .eq('id', existing.id)
+      .maybeSingle();
+    if (jobRow?.user_id) {
+      const { data: authUser } = await supabase.auth.admin.getUserById(jobRow.user_id);
+      userEmail = authUser?.user?.email || null;
+    }
+    notifyCloneEvent({
+      event: isCompleted ? 'completed' : 'failed',
+      sourceUrl: jobRow?.source_url || undefined,
+      externalJobId: payload.job_id,
+      userEmail,
+      videoUrl: videoUrl || undefined,
+      totalTimeS: payload.total_time_s,
+      error: payload.error,
+      step: payload.step,
+    });
+  } catch (notifyErr) {
+    console.warn('[webhook] slack notify failed (non-fatal):', notifyErr);
   }
 
   return NextResponse.json({

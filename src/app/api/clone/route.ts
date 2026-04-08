@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createRouteHandlerClient, getUserFromRequest } from '@/lib/supabase-server';
+import { notifyCloneEvent } from '@/lib/slack-notify';
 
 // Video Clone API configuration
 const VIDEO_API_URL = process.env.VIDEO_API_URL || 'http://88.198.39.45';
@@ -227,6 +228,16 @@ export async function POST(request: NextRequest) {
       console.error('Database error:', dbError);
       // Continue - job is submitted to API even if DB fails
     }
+
+    // Fire-and-forget Slack notification — clone started
+    notifyCloneEvent({
+      event: 'started',
+      sourceUrl: url,
+      externalJobId,
+      userEmail: user.email,
+      model,
+      resolution,
+    });
 
     return NextResponse.json({
       success: true,
