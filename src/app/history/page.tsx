@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import DashboardLayout from '@/components/layout/dashboard-layout';
 import {
   Play,
@@ -12,50 +12,61 @@ import {
   Check,
   Loader2,
   Search,
-  Filter
+  Filter,
 } from 'lucide-react';
 
 interface VideoItem {
   id: string;
   sourceUrl: string;
-  sourcePlatform: 'tiktok' | 'instagram' | 'youtube';
+  sourcePlatform: 'tiktok' | 'instagram' | 'youtube' | 'twitter' | 'facebook' | 'other';
   status: 'completed' | 'processing' | 'failed';
   createdAt: string;
   videoUrl?: string;
   thumbnailUrl?: string;
   duration?: string;
   prompt?: string;
+  externalJobId?: string;
 }
 
-// Mock data - will be replaced with real API calls
-const mockVideos: VideoItem[] = [
-  {
-    id: '1',
-    sourceUrl: 'https://www.tiktok.com/@user/video/123',
-    sourcePlatform: 'tiktok',
-    status: 'completed',
-    createdAt: '2024-01-15T10:30:00Z',
-    videoUrl: '/sample.mp4',
-    duration: '0:15',
-    prompt: 'Make the background more vibrant',
-  },
-  {
-    id: '2',
-    sourceUrl: 'https://www.instagram.com/reel/abc123',
-    sourcePlatform: 'instagram',
-    status: 'completed',
-    createdAt: '2024-01-15T09:15:00Z',
-    videoUrl: '/sample.mp4',
-    duration: '0:22',
-  },
-  {
-    id: '3',
-    sourceUrl: 'https://www.tiktok.com/@creator/video/456',
-    sourcePlatform: 'tiktok',
-    status: 'processing',
-    createdAt: '2024-01-15T08:00:00Z',
-  },
-];
+interface CloneJobRow {
+  id: string;
+  source_url: string;
+  status: string;
+  video_url?: string | null;
+  created_at: string;
+  prompt?: string | null;
+  metadata?: Record<string, unknown> | null;
+}
+
+function detectPlatform(url: string): VideoItem['sourcePlatform'] {
+  const u = url.toLowerCase();
+  if (u.includes('tiktok.com')) return 'tiktok';
+  if (u.includes('instagram.com')) return 'instagram';
+  if (u.includes('youtube.com') || u.includes('youtu.be')) return 'youtube';
+  if (u.includes('twitter.com') || u.includes('x.com')) return 'twitter';
+  if (u.includes('facebook.com') || u.includes('fb.watch')) return 'facebook';
+  return 'other';
+}
+
+function mapStatus(s: string): VideoItem['status'] {
+  if (s === 'completed' || s === 'complete' || s === 'succeeded') return 'completed';
+  if (s === 'failed' || s === 'error') return 'failed';
+  return 'processing';
+}
+
+function mapJob(job: CloneJobRow): VideoItem {
+  const meta = (job.metadata || {}) as Record<string, unknown>;
+  return {
+    id: job.id,
+    sourceUrl: job.source_url,
+    sourcePlatform: detectPlatform(job.source_url || ''),
+    status: mapStatus(job.status),
+    createdAt: job.created_at,
+    videoUrl: job.video_url || undefined,
+    prompt: job.prompt || undefined,
+    externalJobId: typeof meta.external_job_id === 'string' ? (meta.external_job_id as string) : undefined,
+  };
+}
 
 function formatDate(dateString: string): string {
   const date = new Date(dateString);
@@ -96,9 +107,54 @@ function StatusBadge({ status }: { status: VideoItem['status'] }) {
 }
 
 export default function HistoryPage() {
-  const [videos] = useState<VideoItem[]>(mockVideos);
+  const [videos, setVideos] = useState<VideoItem[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<'all' | 'completed' | 'processing' | 'failed'>('all');
+
+  async function loadVideos() {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await fetch('/api/videos', { cache: 'no-store' });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error || `Failed to load videos (${res.status})`);
+      }
+      const data = await res.json();
+      const rows: CloneJobRow[] = data.videos || [];
+      setVideos(rows.map(mapJob));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed to load videos');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    loadVideos();
+    // Auto-refresh while any job is processing
+    const interval = setInterval(() => {
+      setVideos((prev) => {
+        if (prev.some((v) => v.status === 'processing')) {
+          loadVideos();
+        }
+        return prev;
+      });
+    }, 10000);
+    return () => clearInterval(interval);
+  }, []);
+
+  async function handleDelete(id: string) {
+    if (!confirm('Delete this video?')) return;
+    const res = await fetch(`/api/videos?id=${encodeURIComponent(id)}`, { method: 'DELETE' });
+    if (res.ok) {
+      setVideos((prev) => prev.filter((v) => v.id !== id));
+    } else {
+      alert('Failed to delete');
+    }
+  }
 
   const filteredVideos = videos.filter((video) => {
     if (filter !== 'all' && video.status !== filter) return false;
@@ -133,11 +189,31 @@ export default function HistoryPage() {
               <option value="processing">Processing</option>
               <option value="failed">Failed</option>
             </select>
+            <button
+              onClick={loadVideos}
+              className="flex items-center gap-1.5 text-xs font-medium text-[#555555] hover:text-[#1A1A1A] bg-[#F3F2EE] hover:bg-[#E5E4E0] px-3 py-2.5 rounded-xl transition-colors cursor-pointer"
+              title="Refresh"
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              Refresh
+            </button>
           </div>
         </div>
 
+        {/* Error */}
+        {error && (
+          <div className="mb-4 p-3 rounded-xl bg-red-50 border border-red-200 text-sm text-red-700">
+            {error}
+          </div>
+        )}
+
         {/* Video List */}
-        {filteredVideos.length === 0 ? (
+        {loading ? (
+          <div className="text-center py-16">
+            <Loader2 className="w-6 h-6 text-[#999999] animate-spin mx-auto mb-3" />
+            <p className="text-sm text-[#555555]">Loading your videos...</p>
+          </div>
+        ) : filteredVideos.length === 0 ? (
           <div className="text-center py-16">
             <div className="w-16 h-16 rounded-full bg-[#F3F2EE] flex items-center justify-center mx-auto mb-4">
               <Clock className="w-8 h-8 text-[#999999]" />
@@ -161,11 +237,18 @@ export default function HistoryPage() {
                   <div className="w-full sm:w-28 aspect-[9/16] sm:aspect-square bg-[#F3F2EE] rounded-xl overflow-hidden relative shrink-0">
                     {video.status === 'completed' ? (
                       <>
-                        <div className="absolute inset-0 flex items-center justify-center">
-                          <div className="w-10 h-10 rounded-full bg-white/90 flex items-center justify-center cursor-pointer hover:scale-110 transition-transform shadow-sm">
-                            <Play className="w-4 h-4 text-[#1A1A1A] ml-0.5" />
-                          </div>
-                        </div>
+                        {video.videoUrl && (
+                          <a
+                            href={video.videoUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="absolute inset-0 flex items-center justify-center"
+                          >
+                            <div className="w-10 h-10 rounded-full bg-white/90 flex items-center justify-center cursor-pointer hover:scale-110 transition-transform shadow-sm">
+                              <Play className="w-4 h-4 text-[#1A1A1A] ml-0.5" />
+                            </div>
+                          </a>
+                        )}
                         {video.duration && (
                           <div className="absolute bottom-2 right-2 bg-black/60 text-white text-[10px] font-mono px-1.5 py-0.5 rounded">
                             {video.duration}
@@ -186,7 +269,7 @@ export default function HistoryPage() {
                   {/* Details */}
                   <div className="flex-1 min-w-0">
                     <div className="flex items-start justify-between gap-2 mb-2">
-                      <div>
+                      <div className="min-w-0">
                         <div className="flex items-center gap-2 mb-1.5">
                           <StatusBadge status={video.status} />
                           <span className="text-xs text-[#999999] capitalize font-medium">{video.sourcePlatform}</span>
@@ -200,6 +283,11 @@ export default function HistoryPage() {
                           {video.sourceUrl}
                           <ExternalLink className="inline w-3 h-3 ml-1 -mt-0.5" />
                         </a>
+                        {video.externalJobId && (
+                          <span className="text-[10px] text-[#999999] font-mono">
+                            job: {video.externalJobId}
+                          </span>
+                        )}
                       </div>
                       <span className="text-xs text-[#999999] shrink-0">
                         {formatDate(video.createdAt)}
@@ -214,25 +302,23 @@ export default function HistoryPage() {
 
                     {/* Actions */}
                     <div className="flex items-center gap-2">
-                      {video.status === 'completed' && (
+                      {video.status === 'completed' && video.videoUrl && (
                         <>
-                          <button className="flex items-center gap-1.5 text-xs font-semibold text-[#1A7F44] hover:text-[#166639] bg-[#E8F5ED] hover:bg-[#d4eddc] px-3 py-1.5 rounded-lg transition-colors cursor-pointer">
+                          <a
+                            href={video.videoUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="flex items-center gap-1.5 text-xs font-semibold text-[#1A7F44] hover:text-[#166639] bg-[#E8F5ED] hover:bg-[#d4eddc] px-3 py-1.5 rounded-lg transition-colors cursor-pointer"
+                          >
                             <Download className="w-3.5 h-3.5" />
                             Download
-                          </button>
-                          <button className="flex items-center gap-1.5 text-xs font-medium text-[#555555] hover:text-[#1A1A1A] bg-[#F3F2EE] hover:bg-[#E5E4E0] px-3 py-1.5 rounded-lg transition-colors cursor-pointer">
-                            <RefreshCw className="w-3.5 h-3.5" />
-                            Regenerate
-                          </button>
+                          </a>
                         </>
                       )}
-                      {video.status === 'failed' && (
-                        <button className="flex items-center gap-1.5 text-xs font-medium text-[#555555] hover:text-[#1A1A1A] bg-[#F3F2EE] hover:bg-[#E5E4E0] px-3 py-1.5 rounded-lg transition-colors cursor-pointer">
-                          <RefreshCw className="w-3.5 h-3.5" />
-                          Retry
-                        </button>
-                      )}
-                      <button className="flex items-center gap-1.5 text-xs font-medium text-[#999999] hover:text-red-500 bg-[#F3F2EE] hover:bg-red-50 px-3 py-1.5 rounded-lg transition-colors cursor-pointer ml-auto">
+                      <button
+                        onClick={() => handleDelete(video.id)}
+                        className="flex items-center gap-1.5 text-xs font-medium text-[#999999] hover:text-red-500 bg-[#F3F2EE] hover:bg-red-50 px-3 py-1.5 rounded-lg transition-colors cursor-pointer ml-auto"
+                      >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
                     </div>
