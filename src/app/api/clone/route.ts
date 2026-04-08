@@ -135,9 +135,30 @@ export async function POST(request: NextRequest) {
     // Register webhook callback so the Video API pushes terminal state
     // to us instead of us polling. Falls through harmlessly if the URL
     // env var isn't set (API keeps working, client just has to poll).
-    const appUrl = process.env.NEXT_PUBLIC_APP_URL;
-    if (appUrl) {
-      cloneRequest.webhook_url = `${appUrl}/api/webhooks/video-clone`;
+    //
+    // We try several env vars in priority order because Netlify/Vercel
+    // handle NEXT_PUBLIC_* differently:
+    //  - APP_URL                 → preferred, server-only, always injected
+    //  - NEXT_PUBLIC_APP_URL     → legacy, may not be set in all deploy contexts
+    //  - URL                     → Netlify auto-populated public deploy URL
+    //  - DEPLOY_PRIME_URL        → Netlify auto-populated preview URL
+    const appUrl =
+      process.env.APP_URL ||
+      process.env.NEXT_PUBLIC_APP_URL ||
+      process.env.URL ||
+      process.env.DEPLOY_PRIME_URL ||
+      '';
+
+    if (appUrl && /^https:\/\//.test(appUrl)) {
+      cloneRequest.webhook_url = `${appUrl.replace(/\/+$/, '')}/api/webhooks/video-clone`;
+      console.log('[clone] webhook_url registered:', cloneRequest.webhook_url);
+    } else {
+      console.warn('[clone] no HTTPS app URL in env, webhook will be skipped. Tried:', {
+        APP_URL: !!process.env.APP_URL,
+        NEXT_PUBLIC_APP_URL: !!process.env.NEXT_PUBLIC_APP_URL,
+        URL: !!process.env.URL,
+        DEPLOY_PRIME_URL: !!process.env.DEPLOY_PRIME_URL,
+      });
     }
 
     // Submit to Video Clone API with retry logic
