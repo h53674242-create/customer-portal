@@ -132,15 +132,16 @@ export async function POST(request: NextRequest) {
   // We stored the external job id in metadata.external_job_id at submit time.
   // Supabase JSON match: eq('metadata->>external_job_id', payload.job_id)
   const isCompleted = payload.status === 'completed';
-  const videoUrl = isCompleted
-    ? `${VIDEO_API_URL}${payload.download_path || `/api/v1/jobs/${payload.job_id}/video`}`
-    : null;
+  // We rewrite to the authenticated proxy URL below once we know the
+  // internal clone_jobs.id. The raw upstream URL requires X-API-Key and
+  // cannot be loaded by a browser.
+  let videoUrl: string | null = null;
+  void VIDEO_API_URL; // retained import for future direct-fetch features
 
   const updatePatch: Record<string, unknown> = {
     status: isCompleted ? 'completed' : 'failed',
   };
   if (isCompleted) {
-    updatePatch.video_url = videoUrl;
     updatePatch.completed_at = new Date().toISOString();
   }
 
@@ -178,6 +179,12 @@ export async function POST(request: NextRequest) {
     },
   };
   updatePatch.metadata = mergedMetadata;
+
+  // Now that we know the internal id, wire the proxy video URL
+  if (isCompleted) {
+    videoUrl = `/api/videos/${existing.id}/download`;
+    updatePatch.video_url = videoUrl;
+  }
 
   const { error: updateErr } = await supabase
     .from('clone_jobs')

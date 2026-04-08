@@ -22,6 +22,7 @@ interface VideoItem {
   status: 'completed' | 'processing' | 'failed';
   createdAt: string;
   videoUrl?: string;
+  downloadUrl?: string;
   thumbnailUrl?: string;
   duration?: string;
   prompt?: string;
@@ -33,6 +34,7 @@ interface CloneJobRow {
   source_url: string;
   status: string;
   video_url?: string | null;
+  download_url?: string | null;
   created_at: string;
   prompt?: string | null;
   metadata?: Record<string, unknown> | null;
@@ -63,6 +65,7 @@ function mapJob(job: CloneJobRow): VideoItem {
     status: mapStatus(job.status),
     createdAt: job.created_at,
     videoUrl: job.video_url || undefined,
+    downloadUrl: job.download_url || (job.video_url ? `${job.video_url}?download=1` : undefined),
     prompt: job.prompt || undefined,
     externalJobId: typeof meta.external_job_id === 'string' ? (meta.external_job_id as string) : undefined,
   };
@@ -309,6 +312,13 @@ export default function HistoryPage() {
                             target="_blank"
                             rel="noopener noreferrer"
                             className="flex items-center gap-1.5 text-xs font-semibold text-[#1A7F44] hover:text-[#166639] bg-[#E8F5ED] hover:bg-[#d4eddc] px-3 py-1.5 rounded-lg transition-colors cursor-pointer"
+                          >
+                            <Play className="w-3.5 h-3.5" />
+                            Play
+                          </a>
+                          <a
+                            href={video.downloadUrl || video.videoUrl}
+                            className="flex items-center gap-1.5 text-xs font-medium text-[#555555] hover:text-[#1A1A1A] bg-[#F3F2EE] hover:bg-[#E5E4E0] px-3 py-1.5 rounded-lg transition-colors cursor-pointer"
                           >
                             <Download className="w-3.5 h-3.5" />
                             Download

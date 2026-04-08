@@ -379,12 +379,15 @@ export async function GET(request: NextRequest) {
       step: statusData.current_step || statusData.step,
     };
 
-    // If completed, include video URL
+    // If completed, include video URL.
+    // Return our authenticated proxy URL (not the raw upstream URL which
+    // requires X-API-Key and will 401 in the browser). DB stores the proxy
+    // URL too so subsequent fetches just work.
     if (statusData.status === 'completed') {
-      response.videoUrl = `${VIDEO_API_URL}/api/v1/jobs/${externalId}/video`;
-
-      // Update our database
+      // We can only build the proxy URL if we have an internal jobId
+      // (the /api/videos/:id/download route keys off the internal id).
       if (jobId) {
+        response.videoUrl = `/api/videos/${jobId}/download`;
         const supabase = await createRouteHandlerClient(request);
         await supabase
           .from('clone_jobs')
@@ -395,6 +398,30 @@ export async function GET(request: NextRequest) {
           })
           .eq('id', jobId)
           .eq('user_id', user.id);
+      } else {
+        // Caller only passed externalJobId (no internal row). Look it up.
+        const supabase = await createRouteHandlerClient(request);
+        const { data: row } = await supabase
+          .from('clone_jobs')
+          .select('id')
+          .eq('metadata->>external_job_id', externalId)
+          .eq('user_id', user.id)
+          .maybeSingle();
+        if (row?.id) {
+          response.videoUrl = `/api/videos/${row.id}/download`;
+          await supabase
+            .from('clone_jobs')
+            .update({
+              status: 'completed',
+              video_url: response.videoUrl,
+              completed_at: new Date().toISOString(),
+            })
+            .eq('id', row.id)
+            .eq('user_id', user.id);
+        } else {
+          // No internal row found; fall back to raw URL (will require API key)
+          response.videoUrl = `${VIDEO_API_URL}/api/v1/jobs/${externalId}/video`;
+        }
       }
     }
 

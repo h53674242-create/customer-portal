@@ -78,7 +78,8 @@ async function syncProcessingJobs(
     };
 
     if (upstreamStatus === 'completed') {
-      const videoUrl = `${VIDEO_API_URL}/api/v1/jobs/${externalId}/video`;
+      // Store the authenticated proxy URL, not the raw upstream URL
+      const videoUrl = `/api/videos/${job.id}/download`;
       await supabase
         .from('clone_jobs')
         .update({
@@ -161,7 +162,21 @@ export async function GET(request: NextRequest) {
     }
   }
 
-  return NextResponse.json({ videos: finalJobs });
+  // Rewrite video_url from the raw upstream URL (which requires X-API-Key
+  // and 404s the browser) to our authenticated proxy route. Also add
+  // download_url for explicit attachment downloads.
+  const rewritten = finalJobs.map((j) => {
+    if (j.status === 'completed') {
+      return {
+        ...j,
+        video_url: `/api/videos/${j.id}/download`,
+        download_url: `/api/videos/${j.id}/download?download=1`,
+      };
+    }
+    return j;
+  });
+
+  return NextResponse.json({ videos: rewritten });
 }
 
 // DELETE - Delete a video/clone job
