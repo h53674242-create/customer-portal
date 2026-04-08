@@ -341,7 +341,9 @@ export async function GET(request: NextRequest) {
       error?: string;
     } = {
       status: statusData.status,
-      progress: statusData.progress || 0,
+      // Upstream Video Clone API returns `progress_pct` (0-100), not `progress`.
+      // Falling back to `progress` for older API versions just in case.
+      progress: statusData.progress_pct ?? statusData.progress ?? 0,
       step: statusData.current_step || statusData.step,
     };
 
